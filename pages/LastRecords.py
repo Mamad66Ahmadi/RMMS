@@ -16,11 +16,49 @@ from utils.left_navigation_bar_lock import lock_navigation_bar
 lock_navigation_bar()
 
 
+def parse_flexible_date(val):
+    """
+    Robust multi-format date parser returning a datetime.date object.
+    Handles ISO (YYYY-MM-DD), Standard European (DD/MM/YYYY), and variations.
+    """
+    if pd.isna(val) or val is None:
+        return None
+    val_str = str(val).strip()
+    if not val_str:
+        return None
+
+    # 1. Try explicit unambiguous format patterns first
+    formats = [
+        "%d/%m/%Y",       # 10/07/2026 -> 10 July 2026
+        "%Y-%m-%d",       # 2026-07-10
+        "%d-%m-%Y",       # 10-07-2026
+        "%Y/%m/%d",       # 2026/07/10
+        "%d/%m/%y",       # 10/07/26
+        "%Y-%m-%d %H:%M:%S",
+    ]
+    for fmt in formats:
+        try:
+            return datetime.strptime(val_str, fmt).date()
+        except ValueError:
+            continue
+
+    # 2. General fallback with dayfirst=True
+    try:
+        dt = pd.to_datetime(val_str, dayfirst=True, errors="coerce")
+        if pd.notna(dt):
+            return dt.date()
+    except Exception:
+        pass
+
+    return None
+
+
 def qp_first(key: str, default: str = "Unknown") -> str:
     val = st.query_params.get(key, default)
     if isinstance(val, list):
         return val[0] if val else default
     return val or default
+
 
 def _read_query(sql, params=None, retries=3, delay=1.0):
     db_uri = f"file:{DB_PATH}?mode=ro"
@@ -35,6 +73,7 @@ def _read_query(sql, params=None, retries=3, delay=1.0):
             else:
                 raise e
     return pd.DataFrame()
+
 
 def fetch_last_job(tag: str, job_type_filter: str = "All", dept_filter: str = "All", max_attempts: int = 3, delay: float = 1.0):
     for attempt in range(max_attempts):
@@ -53,22 +92,38 @@ def fetch_last_job(tag: str, job_type_filter: str = "All", dept_filter: str = "A
                 if dept_filter != "All":
                     sql += " AND department = ?"
                     params.append(dept_filter)
-                sql += " ORDER BY date DESC, rowid DESC LIMIT 1"
 
                 cursor = conn.cursor()
                 cursor.execute(sql, tuple(params))
-                row = cursor.fetchone()
-                if row:
-                    return {
-                        "date": row[0],
-                        "description": row[1],
-                        "department": row[2],
-                        "wo_number": row[3],
-                        "status": row[4],
-                        "job_type": row[5],
-                        "performed_action": row[6],
-                    }
-                return None
+                rows = cursor.fetchall()
+
+                if not rows:
+                    return None
+
+                parsed_rows = []
+                for row in rows:
+                    date_raw = row[0]
+                    date_obj = parse_flexible_date(date_raw)
+                    if date_obj is not None:
+                        parsed_rows.append((date_obj, row))
+
+                if not parsed_rows:
+                    row = rows[-1]
+                else:
+                    # Sort strictly by real python date object
+                    parsed_rows.sort(key=lambda x: x[0])
+                    row = parsed_rows[-1][1]
+
+                return {
+                    "date": row[0],
+                    "description": row[1],
+                    "department": row[2],
+                    "wo_number": row[3],
+                    "status": row[4],
+                    "job_type": row[5],
+                    "performed_action": row[6],
+                }
+
         except sqlite3.OperationalError as e:
             if "locked" in str(e).lower():
                 time.sleep(delay)
@@ -78,7 +133,9 @@ def fetch_last_job(tag: str, job_type_filter: str = "All", dept_filter: str = "A
         except Exception as e:
             st.error(f"Unexpected error for tag {tag}: {e}")
             break
+
     return None
+
 
 def style_job_type_html(val):
     if val is None:
@@ -91,12 +148,13 @@ def style_job_type_html(val):
     return val
 
 
-def highlight_latest_date(date_str, date_dt, latest_date):
-    if pd.isna(date_dt):
+def highlight_latest_date(date_str, date_obj, latest_date):
+    if date_obj is None or latest_date is None:
         return date_str
-    if date_dt == latest_date:
+    if date_obj == latest_date:
         return f"<span class='latest-date'>{date_str}</span>"
     return date_str
+
 
 def style_wo_html(val):
     if pd.isna(val) or val == "":
@@ -115,7 +173,6 @@ def main():
     display_top_bar(name, department)
 
     raw_val = st.query_params.get("route", None)
-
 
     if isinstance(raw_val, list):
         route_code = raw_val[0].strip().upper()
@@ -140,7 +197,6 @@ def main():
     if tags_df.empty:
         st.info(f"No tags found for route '{route_code}'.")
         return
-    
 
     tags = tags_df["Object_Tag"].dropna().tolist()
 
@@ -171,31 +227,32 @@ def main():
                 "Description": str(last_job["description"]).replace("\n", "<br>")
             })
         else:
-            records.append({"Date": "", "Tag": tag, "Type": "", "Department": "", "Description": "", "WO No": ""})
+            records.append({
+                "Date": "",
+                "Tag": tag,
+                "Type": "",
+                "Department": "",
+                "Description": "",
+                "WO No": ""
+            })
 
     df = pd.DataFrame(records)
-    df["WO No"] = df["WO No"].fillna("").astype(str).apply(style_wo_html)
 
-
-    df["Type"] = df["Type"].apply(style_job_type_html)
-
-
-    # --- Parse dates safely ---
-    df["_Date_dt"] = pd.to_datetime(df["Date"], errors="coerce", dayfirst=True)
-
-    latest_date = df["_Date_dt"].max()
-
+    # --- Robust Date Parsing & Highlighting ---
+    df["_parsed_date"] = df["Date"].apply(parse_flexible_date)
+    valid_dates = [d for d in df["_parsed_date"] if d is not None]
+    latest_date = max(valid_dates) if valid_dates else None
 
     df["Date"] = [
-        highlight_latest_date(d, dt, latest_date)
-        for d, dt in zip(df["Date"], df["_Date_dt"])
+        highlight_latest_date(orig_str, parsed_dt, latest_date)
+        for orig_str, parsed_dt in zip(df["Date"], df["_parsed_date"])
     ]
 
+    df["WO No"] = df["WO No"].fillna("").astype(str).apply(style_wo_html)
+    df["Type"] = df["Type"].apply(style_job_type_html)
 
-
-    df.drop(columns=["_Date_dt"], inplace=True)
+    df.drop(columns=["_parsed_date"], inplace=True)
     df = df[["Date", "Tag", "Type", "WO No", "Department", "Description"]]
-
 
     # =====================================================
     # 🖨️ Print Mode Toggle
@@ -219,11 +276,7 @@ def main():
     # =====================================================
     today_str = datetime.today().strftime("%d/%m/%Y")
 
-
     if not print_mode:
-
-
-        # --- Normal Mode ---
         components.html(
             """
             <style>
@@ -264,12 +317,11 @@ def main():
                 padding: 2px 6px;
                 border-radius: 6px;
             }
-
             tr:hover td { background-color:#fff; }
             th:nth-child(1), td:nth-child(1) { width:7%; }   /* Date */
             th:nth-child(2), td:nth-child(2) { width:8%; }   /* Tag */
             th:nth-child(3), td:nth-child(3) { width:5%; }   /* Type */
-            th:nth-child(4), td:nth-child(4) { width:6%; }   /* ppm */
+            th:nth-child(4), td:nth-child(4) { width:6%; }   /* WO No */
             th:nth-child(5), td:nth-child(5) { width:7%; }   /* Department */
             th:nth-child(6), td:nth-child(6) {
                 width:65%;
@@ -286,8 +338,6 @@ def main():
             scrolling=True
         )
     else:
-
-
         html_code = f"""
         <script>
             window.onload = function() {{ window.print(); }}
@@ -328,7 +378,7 @@ def main():
         th:nth-child(1), td:nth-child(1) {{ width:8%; }}
         th:nth-child(2), td:nth-child(2) {{ width:8%; }}
         th:nth-child(3), td:nth-child(3) {{ width:5%; }}
-        th:nth-child(4), td:nth-child(4) {{ width:6%; }}   /* ppm */
+        th:nth-child(4), td:nth-child(4) {{ width:6%; }}
 
         th:nth-child(5), td:nth-child(5) {{ width:7%; }}
         th:nth-child(6), td:nth-child(6) {{
@@ -368,7 +418,6 @@ def main():
         """ + df.to_html(index=False, escape=False)
 
         components.html(html_code, height=900, scrolling=True)
-
 
 
 if __name__ == "__main__":
