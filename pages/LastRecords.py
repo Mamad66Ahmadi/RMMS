@@ -75,7 +75,15 @@ def _read_query(sql, params=None, retries=3, delay=1.0):
     return pd.DataFrame()
 
 
-def fetch_last_job(tag: str, job_type_filter: str = "All", dept_filter: str = "All", max_attempts: int = 3, delay: float = 1.0):
+def fetch_last_job(
+    tag: str,
+    job_type_filter: str = "All",
+    dept_filter: str = "All",
+    ppm_number: int | None = None,
+    ppm_operator: str = "=",
+    max_attempts: int = 3,
+    delay: float = 1.0,
+):
     for attempt in range(max_attempts):
         try:
             db_uri = f"file:{DB_PATH}?mode=ro"
@@ -92,6 +100,15 @@ def fetch_last_job(tag: str, job_type_filter: str = "All", dept_filter: str = "A
                 if dept_filter != "All":
                     sql += " AND department = ?"
                     params.append(dept_filter)
+                if ppm_number is not None:
+                    if ppm_operator not in {"=", ">", "<"}:
+                        raise ValueError(f"Unsupported PPM comparison: {ppm_operator}")
+                    sql += (
+                        " AND wo_number IS NOT NULL"
+                        " AND TRIM(CAST(wo_number AS TEXT)) <> ''"
+                        f" AND CAST(wo_number AS INTEGER) {ppm_operator} ?"
+                    )
+                    params.append(ppm_number)
 
                 cursor = conn.cursor()
                 cursor.execute(sql, tuple(params))
@@ -203,20 +220,78 @@ def main():
     # =====================================================
     # 🧭 Filters
     # =====================================================
-    col1, col2 = st.columns(2)
-    with col1:
-        dept_options = ["All"] + get_department_options()
-        selected_dept = st.selectbox("Department", dept_options, index=0)
-    with col2:
-        job_type_options = ["All", "PM", "CM"]
-        selected_job_type = st.selectbox("Job Type", job_type_options, index=0)
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stHorizontalBlock"] {
+            align-items: end;
+        }
+        div[data-testid="stHorizontalBlock"] div[data-testid="stSelectbox"] label,
+        div[data-testid="stHorizontalBlock"] div[data-testid="stTextInput"] label {
+            font-weight: 600;
+            color: #003366;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container():
+        filter_col1, filter_col2, ppm_group = st.columns([1.15, 1.0, 2.35])
+        with filter_col1:
+            dept_options = ["All"] + get_department_options()
+            selected_dept = st.selectbox("Department", dept_options, index=0)
+        with filter_col2:
+            job_type_options = ["All", "PM", "CM"]
+            selected_job_type = st.selectbox("Job Type", job_type_options, index=0)
+        with ppm_group:
+            st.markdown(
+                "<div style='font-weight:600;color:#003366;margin-bottom:5px;'>PPM Number</div>",
+                unsafe_allow_html=True,
+            )
+            ppm_col, comparison_col = st.columns([1.1, 1.0])
+            with ppm_col:
+                ppm_number_input = st.text_input(
+                    "Number",
+                    placeholder="e.g. 654321",
+                    label_visibility="collapsed",
+                ).strip()
+            with comparison_col:
+                ppm_operator_label = st.selectbox(
+                    "Comparison",
+                    options=["Equal to", "Greater than", "Less than"],
+                    format_func=lambda value: {
+                        "Equal to": "= (equal)",
+                        "Greater than": "> (greater)",
+                        "Less than": "< (less)",
+                    }[value],
+                    label_visibility="collapsed",
+                )
+
+    ppm_number = None
+    if ppm_number_input:
+        try:
+            ppm_number = int(ppm_number_input)
+        except ValueError:
+            st.warning("PPM Number must be a whole number.")
+            return
+    ppm_operator = {
+        "Equal to": "=",
+        "Greater than": ">",
+        "Less than": "<",
+    }[ppm_operator_label]
 
     # =====================================================
     # 🧮 Query Data
     # =====================================================
     records = []
     for tag in tags:
-        last_job = fetch_last_job(tag, job_type_filter=selected_job_type, dept_filter=selected_dept)
+        last_job = fetch_last_job(
+            tag,
+            job_type_filter=selected_job_type,
+            dept_filter=selected_dept,
+            ppm_number=ppm_number,
+            ppm_operator=ppm_operator,
+        )
         if last_job:
             records.append({
                 "Date": last_job["date"],
