@@ -1,6 +1,7 @@
 import streamlit as st
 from pathlib import Path
 import base64
+import urllib.parse
 from utils.route_search import show_route_search
 from utils.top_bar import display_top_bar
 
@@ -30,6 +31,23 @@ def main():
     # --- Display top bar ---
     display_top_bar(name, department)
     st.title("🛠️ Route & PPM Management")
+
+    management_params = urllib.parse.urlencode(
+        {"username": username, "name": name, "department": department},
+        quote_via=urllib.parse.quote,
+    )
+    st.markdown(
+        f"""
+        <div style='text-align:right; margin-bottom:15px;'>
+            <a href='/route_management_page?{management_params}' target='_self' style='
+                background-color:#8B0000; color:white; padding:8px 18px;
+                text-decoration:none; border-radius:8px; font-weight:600;'>
+                🛠️ Create / Remove Routes
+            </a>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     st.markdown("""
 <style>

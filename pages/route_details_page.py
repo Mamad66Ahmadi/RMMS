@@ -199,6 +199,24 @@ def main():
         unsafe_allow_html=True
     )
 
+    route_management_url = "/route_management_page?" + urllib.parse.urlencode(
+        {"username": username, "name": name, "department": department},
+        quote_via=urllib.parse.quote,
+    )
+    st.markdown(
+        f"""
+        <div style='text-align:right; margin-top:10px;'>
+            <a href="{route_management_url}" target="_self" style="
+                background-color:#8B0000; color:white; padding:8px 18px;
+                text-decoration:none; border-radius:8px; font-weight:600;
+                box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+                🛠️ Create / Remove Routes
+            </a>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     st.markdown("<hr style='border:2px solid red;'>", unsafe_allow_html=True)
 
     # --- Expanders for Job Actions ---
