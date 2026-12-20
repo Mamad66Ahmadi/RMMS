@@ -117,8 +117,6 @@ def get_typical_family(active_tag: str):
     for t in [active_tag] + standbys:
         for variant in generate_typicals(t):
             result.add(variant)
-    import streamlit as st
-    st.write(result)
     return sorted(result)
 
 
@@ -126,24 +124,39 @@ def get_typical_family(active_tag: str):
 #            Charts and stats 
 # --------------------------------------------------------------#################################
 
-def render_typical_trains_comparison(active_tag: str):
+def render_typical_trains_comparison(active_tag: str, *, get_group_members=None):
     """
     Build two stacked bar charts (PM and CM) + summary statistics
-    for all typical-family tags across the last 12 months.
+    for related tags or father groups across the last 12 months.
     """
 
     # ===============================================
     # 1️⃣ Load all typical family tags
     # ===============================================
     tags = get_typical_family(active_tag)
+    job_tags = tags
+    comparison_title = f"Typical Family of {active_tag}"
+    comparison_scope = "in its typical family"
+    if get_group_members is not None:
+        members = []
+        for father in tags:
+            family = get_group_members(father)
+            if family:
+                members.extend((tag, father) for tag in set(family) | {father})
+        groups = pd.DataFrame(members, columns=["Object_Tag", "Father"])
+        tags = groups["Father"].unique().tolist()
+        job_tags = groups["Object_Tag"].unique().tolist()
+        comparison_title = f"Father Groups Related to {active_tag}"
+        comparison_scope = "across the compared father groups"
 
-    if not tags:
-        st.info("⚠️ No typical family found for this tag.")
+    if len(tags) < 2:
+        message = ("No comparable father tags found." if get_group_members is not None
+                   else "No typical family found for this tag.")
+        st.info(f"⚠️ {message}")
         return
 
-    if len(tags) == 1 and tags[0] == active_tag:
-        st.info("⚠️ No typical family exists for this tag.")
-        return
+    if get_group_members is not None:
+        st.caption("Each group includes the father tag and all its descendants.")
 
     max_tags = 10
 
@@ -167,11 +180,11 @@ def render_typical_trains_comparison(active_tag: str):
                 f"""
                 SELECT Object_Tag, job_type, date
                 FROM job_reports
-                WHERE Object_Tag IN ({','.join(['?'] * len(tags))})
+                WHERE Object_Tag IN ({','.join(['?'] * len(job_tags))})
                 AND date >= ? AND date < ?
                 """,
                 conn,
-                params=tags + [year_ago.isoformat(), (today + timedelta(days=1)).isoformat()],
+                params=job_tags + [year_ago.isoformat(), (today + timedelta(days=1)).isoformat()],
             )
 
     except Exception as e:
@@ -181,6 +194,9 @@ def render_typical_trains_comparison(active_tag: str):
     if df.empty:
         st.info("No job records found for these tags in the last year.")
         return
+
+    if get_group_members is not None:
+        df = df.merge(groups, on="Object_Tag").drop(columns="Object_Tag").rename(columns={"Father": "Object_Tag"})
 
     # Preprocessing
     df["date"] = pd.to_datetime(df["date"])
@@ -223,7 +239,7 @@ def render_typical_trains_comparison(active_tag: str):
             fig_cm.add_trace(go.Bar(x=months, y=cm_pivot[tag], name=tag))
 
         fig_cm.update_layout(
-            title=f"CM Jobs per Month (Typical Family of {active_tag})",
+            title=f"CM Jobs per Month ({comparison_title})",
             barmode="stack",
             xaxis_title="Month",
             yaxis_title="CM Count",
@@ -241,7 +257,7 @@ def render_typical_trains_comparison(active_tag: str):
             fig_pm.add_trace(go.Bar(x=months, y=pm_pivot[tag], name=tag))
 
         fig_pm.update_layout(
-            title=f"PM Jobs per Month (Typical Family of {active_tag})",
+            title=f"PM Jobs per Month ({comparison_title})",
             barmode="stack",
             xaxis_title="Month",
             yaxis_title="PM Count",
@@ -279,7 +295,7 @@ def render_typical_trains_comparison(active_tag: str):
     family_jobs = "job" if total_all == 1 else "jobs"
     st.markdown(
         f"🔹 **{active_tag}** accounted for **{active_total} of {total_all}** "
-        f"{family_jobs} (PM + CM) in its typical family over the last 12 months ({active_share:.1f}%)."
+        f"{family_jobs} (PM + CM) {comparison_scope} over the last 12 months ({active_share:.1f}%)."
     )
 
     pm_rates = pm_counts.div(total_counts[total_counts > 0]).mul(100)

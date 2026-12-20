@@ -239,6 +239,7 @@ def main():
 
     if df.empty:
         st.info("No records found for this family.")
+        render_family_chart_sections(selected_father, family_tags, all_fathers)
         return
 
 
@@ -462,11 +463,10 @@ def main():
                 unsafe_allow_html=True)
 
 
-    # =====================================================
-    # 📊 Family CM/PM Trend Charts (New Section)
-    # =====================================================
+    render_family_chart_sections(selected_father, family_tags, all_fathers)
 
 
+def render_family_chart_sections(selected_father, family_tags, all_fathers):
     with st.expander("📊 Family CM/PM Charts (1-Year Overview)", expanded=False):
 
         if st.button("Load the Data"):
@@ -491,6 +491,19 @@ def main():
             )
             st.markdown("---")
             render_family_cm_pm_charts(family_tags)
+
+    with st.expander(f"Other Trains Comparison for {selected_father}", expanded=False):
+        if st.button("Load the data", key="load_father_other_trains"):
+            from utils.other_trains_comparison import render_typical_trains_comparison
+
+            def get_father_members(tag):
+                if tag == selected_father:
+                    return family_tags
+                if tag in all_fathers:
+                    return get_family_tags(tag)["Object_Tag"].tolist() or [tag]
+                return []
+
+            render_typical_trains_comparison(selected_father, get_group_members=get_father_members)
 
 
 # =====================================================
