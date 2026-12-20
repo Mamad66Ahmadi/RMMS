@@ -137,7 +137,6 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
     # ===============================================
     tags = get_typical_family(active_tag)
     job_tags = tags
-    comparison_title = f"Typical Family of {active_tag}"
     comparison_scope = "in its typical family"
     if get_group_members is not None:
         members = []
@@ -158,6 +157,8 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
 
     if get_group_members is not None:
         st.caption("Monthly job counts for the last 12 months. Each group includes the father tag and all its descendants.")
+    else:
+        st.caption(f"Monthly job counts for the typical family of {active_tag} over the last 12 months.")
 
     max_tags = 10
 
@@ -240,12 +241,8 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
             fig_cm.add_trace(go.Bar(x=months, y=cm_pivot[tag], name=tag))
 
         fig_cm.update_layout(
-            title=f"CM Jobs per Month ({comparison_title})",
             barmode="stack",
-            xaxis_title="Month",
             yaxis_title="CM Count",
-            showlegend=True,
-            height=400,
         )
     else:
         fig_cm = None
@@ -258,34 +255,29 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
             fig_pm.add_trace(go.Bar(x=months, y=pm_pivot[tag], name=tag))
 
         fig_pm.update_layout(
-            title=f"PM Jobs per Month ({comparison_title})",
             barmode="stack",
-            xaxis_title="Month",
             yaxis_title="PM Count",
-            height=400,
         )
     else:
         fig_pm = None
 
-    if get_group_members is not None:
-        chart_names = {trace.name for fig in (fig_pm, fig_cm) if fig is not None for trace in fig.data}
-        colors = dict(zip(total_counts.index[total_counts.index.isin(chart_names)], qualitative.Dark24))
-        colors[active_tag] = "#18734D"
+    chart_names = {trace.name for fig in (fig_pm, fig_cm) if fig is not None for trace in fig.data}
+    colors = dict(zip(total_counts.index[total_counts.index.isin(chart_names)], qualitative.Dark24))
+    colors[active_tag] = "#18734D"
 
-        for fig, title in ((fig_pm, "Preventive Maintenance"), (fig_cm, "Corrective Maintenance")):
-            if fig is None:
-                continue
-            style_father_chart(fig, title)
-            fig.update_xaxes(
-                title_text=None,
-                tickvals=months,
-                ticktext=pd.to_datetime(months).strftime("%b '%y"),
+    for fig, title in ((fig_pm, "Preventive Maintenance"), (fig_cm, "Corrective Maintenance")):
+        if fig is None:
+            continue
+        style_father_chart(fig, title, white_background=get_group_members is None)
+        fig.update_xaxes(
+            tickvals=months,
+            ticktext=pd.to_datetime(months).strftime("%b '%y"),
+        )
+        for trace in fig.data:
+            trace.update(
+                marker_color=colors[trace.name],
+                hovertemplate="<b>%{fullData.name}</b><br>%{x}: %{y:,d} jobs<extra></extra>",
             )
-            for trace in fig.data:
-                trace.update(
-                    marker_color=colors[trace.name],
-                    hovertemplate="<b>%{fullData.name}</b><br>%{x}: %{y:,d} jobs<extra></extra>",
-                )
 
     # ===============================================
     # Display charts dynamically

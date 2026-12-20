@@ -1,6 +1,10 @@
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
+from itertools import cycle
+from plotly.colors import qualitative
+
+from utils.father_chart_theme import style_father_chart
 
 
 def render_monthly_trends(df, active_tag):
@@ -54,33 +58,19 @@ def render_monthly_trends(df, active_tag):
             x=monthly["Month_Label"],
             y=monthly["PM"],
             name="PM",
-            marker_color="#2E8B57"  # green
+            marker_color="#18734D"
         ))
 
         fig.add_trace(go.Bar(
             x=monthly["Month_Label"],
             y=monthly["CM"],
             name="CM",
-            marker_color="#fc8a10"  # orange
+            marker_color="#A85B19"
         ))
 
-        fig.update_layout(
-            title=f"Monthly Trend (Last 2 Years): {active_tag}",
-            xaxis_title="Month",
-            yaxis_title="Record Count",
-            template="simple_white",
-            height=400,
-            barmode="stack",
-            hovermode="x unified",
-            legend=dict(
-                orientation="h",
-                x=0.5,
-                xanchor="center",
-                y=1.1
-            ),
-        )
-
-
+        style_father_chart(fig, "Monthly Maintenance · Last 2 Years", white_background=True)
+        fig.update_layout(yaxis_title="Job Count", barmode="stack", hovermode="x unified")
+        fig.update_traces(hovertemplate="%{fullData.name}: %{y:,d}<extra></extra>")
         st.plotly_chart(fig, use_container_width=True)
 
     # ===============================
@@ -128,28 +118,16 @@ def render_monthly_trends(df, active_tag):
                         x=keyword_counts["Count"],
                         y=keyword_counts["Keyword"],
                         orientation="h",
-                        marker=dict(
-                            color="#148F77",         # modern teal tone
-                            line=dict(color="#0E6655", width=0.8)
-                        ),
-                        width=0.4,
+                        marker_color="#18734D",
+                        width=0.55,
                         text=keyword_counts["Count"],
                         textposition="auto",
                     )
                 )
-                fig_kw.update_layout(
-                    title=dict(
-                        text=f"<b>Top 5 Keywords (Unique WO)</b>",
-                        font=dict(color="#083358", size=16)
-                    ),
-                    xaxis_title="Frequency",
-                    yaxis_title="Keyword",
-                    template="simple_white",
-                    height=400,
-                    margin=dict(l=40, r=20, t=50, b=40),
-                    xaxis=dict(showgrid=True, gridcolor="rgba(0,0,0,0.1)"),
-                    yaxis=dict(showgrid=False),
-                )
+                style_father_chart(fig_kw, "Top 5 Keywords", white_background=True)
+                fig_kw.update_layout(xaxis_title="Frequency", showlegend=False)
+                fig_kw.update_xaxes(tickangle=0, gridcolor="#DDEBE1", showgrid=True, rangemode="tozero")
+                fig_kw.update_yaxes(showgrid=False, automargin=True)
                 st.plotly_chart(fig_kw, use_container_width=True)
             else:
                 st.markdown("No valid keywords found.")
@@ -202,6 +180,7 @@ def render_monthly_trends(df, active_tag):
         unsafe_allow_html=True
     )
     col1, col2 = st.columns(2)
+    department_colors = dict(zip(sorted(df_trend["Department"].dropna().unique()), cycle(qualitative.Dark24)))
 
     # --- PM by department ---
     df_pm = df_trend[df_trend["Type"].str.upper() == "PM"]
@@ -221,27 +200,12 @@ def render_monthly_trends(df, active_tag):
                 y=data["Count"],
                 mode="lines+markers",
                 name=dept,
-                line=dict(width=2),
+                line=dict(width=2, color=department_colors[dept]),
                 marker=dict(size=6)
             ))
 
-        # ✅ Always show legend, placed on top
-        fig_pm.update_layout(
-            title=dict(text="<b>PM by Department</b>", font=dict(color="#072D5A", size=16)),
-            xaxis_title="Month",
-            yaxis_title="PM Count",
-            template="simple_white",
-            height=350,
-            showlegend=True,
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.05,
-                xanchor="center",
-                x=0.5,
-                font=dict(size=11)
-            )
-        )
+        style_father_chart(fig_pm, "PM by Department", white_background=True)
+        fig_pm.update_yaxes(title_text="PM Count")
         with col1:
             st.plotly_chart(fig_pm, use_container_width=True)
     else:
@@ -266,27 +230,12 @@ def render_monthly_trends(df, active_tag):
                 y=data["Count"],
                 mode="lines+markers",
                 name=dept,
-                line=dict(width=2),
+                line=dict(width=2, color=department_colors[dept]),
                 marker=dict(size=6)
             ))
 
-        # ✅ Always show legend, placed on top
-        fig_cm.update_layout(
-            title=dict(text="<b>CM by Department</b>", font=dict(color="#751508", size=16)),
-            xaxis_title="Month",
-            yaxis_title="CM Count",
-            template="simple_white",
-            height=350,
-            showlegend=True,
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.05,
-                xanchor="center",
-                x=0.5,
-                font=dict(size=11)
-            )
-        )
+        style_father_chart(fig_cm, "CM by Department", white_background=True)
+        fig_cm.update_yaxes(title_text="CM Count")
         with col2:
             st.plotly_chart(fig_cm, use_container_width=True)
     else:
