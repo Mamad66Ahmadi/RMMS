@@ -3,6 +3,7 @@
 import sqlite3
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.colors import qualitative
 import streamlit as st
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 
 from utils.standby_comparison import get_standby_variants   # ← USE YOUR FUNCTION
+from utils.father_chart_theme import style_father_chart
 
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "daily_jobs.db"
 
@@ -146,7 +148,6 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
         groups = pd.DataFrame(members, columns=["Object_Tag", "Father"])
         tags = groups["Father"].unique().tolist()
         job_tags = groups["Object_Tag"].unique().tolist()
-        comparison_title = f"Father Groups Related to {active_tag}"
         comparison_scope = "across the compared father groups"
 
     if len(tags) < 2:
@@ -156,7 +157,7 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
         return
 
     if get_group_members is not None:
-        st.caption("Each group includes the father tag and all its descendants.")
+        st.caption("Monthly job counts for the last 12 months. Each group includes the father tag and all its descendants.")
 
     max_tags = 10
 
@@ -266,6 +267,25 @@ def render_typical_trains_comparison(active_tag: str, *, get_group_members=None)
     else:
         fig_pm = None
 
+    if get_group_members is not None:
+        chart_names = {trace.name for fig in (fig_pm, fig_cm) if fig is not None for trace in fig.data}
+        colors = dict(zip(total_counts.index[total_counts.index.isin(chart_names)], qualitative.Dark24))
+        colors[active_tag] = "#18734D"
+
+        for fig, title in ((fig_pm, "Preventive Maintenance"), (fig_cm, "Corrective Maintenance")):
+            if fig is None:
+                continue
+            style_father_chart(fig, title)
+            fig.update_xaxes(
+                title_text=None,
+                tickvals=months,
+                ticktext=pd.to_datetime(months).strftime("%b '%y"),
+            )
+            for trace in fig.data:
+                trace.update(
+                    marker_color=colors[trace.name],
+                    hovertemplate="<b>%{fullData.name}</b><br>%{x}: %{y:,d} jobs<extra></extra>",
+                )
 
     # ===============================================
     # Display charts dynamically

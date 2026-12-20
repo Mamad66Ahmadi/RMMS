@@ -5,6 +5,9 @@ from pathlib import Path
 import plotly.express as px
 import streamlit as st
 from datetime import datetime, timedelta
+from itertools import cycle
+
+from utils.father_chart_theme import style_father_chart
 
 DB_PATH = Path(__file__).resolve().parents[1] / "data" / "daily_jobs.db"
 
@@ -62,44 +65,33 @@ def render_family_cm_pm_charts(family_tags):
 
     df_grouped = df_grouped[df_grouped["Object_Tag"].isin(top7_tags)]
 
-    # Split into PM and CM parts
-    df_pm = df_grouped[df_grouped["job_type"] == "PM"]
-    df_cm = df_grouped[df_grouped["job_type"] == "CM"]
+    departments = sorted(df_grouped["department"].unique())
+    colors = dict(zip(departments, cycle(px.colors.qualitative.Dark24)))
+    st.caption("Job counts by department for up to seven family tags with the most activity.")
 
-    col1, col2 = st.columns(2)
-
-    # ========== PM CHART (STACKED BY DEPARTMENT) ==========
-    with col1:
-        st.markdown("🟢 PM Counts (Last 12 Months, Stacked by Department)")
-        if df_pm.empty:
-            st.info("No PM records for this family.")
-        else:
-            fig_pm = px.bar(
-                df_pm,
+    for column, job_type, title in zip(
+        st.columns(2), ("PM", "CM"), ("Preventive Maintenance", "Corrective Maintenance")
+    ):
+        with column:
+            records = df_grouped[df_grouped["job_type"] == job_type]
+            if records.empty:
+                st.info(f"No {job_type} records for this family.")
+                continue
+            fig = px.bar(
+                records,
                 x="Object_Tag",
                 y="Count",
                 color="department",
+                color_discrete_map=colors,
+                category_orders={"Object_Tag": top7_tags, "department": departments},
+                labels={"Object_Tag": "Family Tag", "Count": "Job Count", "department": "Department"},
                 barmode="stack",
                 text="Count",
             )
-            fig_pm.update_traces(textposition="outside")
-            fig_pm.update_layout(legend_title_text="Department")
-            st.plotly_chart(fig_pm, use_container_width=True)
-
-    # ========== CM CHART (STACKED BY DEPARTMENT) ==========
-    with col2:
-        st.markdown("🟠 CM Counts (Last 12 Months, Stacked by Department)")
-        if df_cm.empty:
-            st.info("No CM records for this family.")
-        else:
-            fig_cm = px.bar(
-                df_cm,
-                x="Object_Tag",
-                y="Count",
-                color="department",
-                barmode="stack",
-                text="Count",
+            style_father_chart(fig, title)
+            fig.update_layout(uniformtext=dict(minsize=10, mode="hide"))
+            fig.update_traces(
+                textposition="inside",
+                hovertemplate="<b>%{x}</b><br>%{fullData.name}: %{y:,d} jobs<extra></extra>",
             )
-            fig_cm.update_traces(textposition="outside")
-            fig_cm.update_layout(legend_title_text="Department")
-            st.plotly_chart(fig_cm, use_container_width=True)
+            st.plotly_chart(fig, use_container_width=True)
